@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { GROUPS, history, nudge, REP_TARGET } from './data';
+import { useMemo } from 'react';
+import { buildStats, nudge, REP_TARGET } from './data';
 
 const short = (k) => new Date(k + 'T00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
@@ -15,7 +15,7 @@ function Chart({ pts, unit }) {
     <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label={`Top set weight in ${unit} over time`}>
       <line x1={P} x2={W - P} y1={H - P} y2={H - P} stroke="var(--line)" />
       <path d={path} fill="none" stroke="var(--me)" strokeWidth="2.5" strokeLinejoin="round" />
-      {pts.map((p, i) => <circle key={p.date} cx={x(i)} cy={y(p.top.w)} r="4" fill="var(--me)" />)}
+      {pts.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.top.w)} r="4" fill="var(--me)" />)}
       <text x="4" y={y(hi) + 4} className="ct">{hi}</text>
       <text x="4" y={y(lo) + 4} className="ct">{lo}</text>
       <text x={P} y={H - 8} className="ct">{short(pts[0].date)}</text>
@@ -24,19 +24,12 @@ function Chart({ pts, unit }) {
   );
 }
 
-export default function Progress({ days, exercises }) {
-  const [sel, setSel] = useState('');
-
-  const items = useMemo(() => {
-    const seen = {};
-    Object.keys(days || {}).sort().forEach((k) =>
-      (days[k] || []).forEach((e) => { if (e.sets.some((s) => +s.r > 0)) seen[e.id] = { id: e.id, name: e.name }; })
-    );
-    const grp = Object.fromEntries(exercises.map((e) => [e.id, e.group]));
-    return Object.values(seen).map((x) => ({ ...x, group: grp[x.id] || 'Other' }));
-  }, [days, exercises]);
+export default function Progress({ days, exercises, selKey, onSelect }) {
+  const stats = useMemo(() => buildStats(days, exercises), [days, exercises]);
 
   if (days === null) return <p className="msg">Loading…</p>;
+
+  const items = Object.values(stats).filter((s) => s.sessions.length > 0);
   if (!items.length) {
     return (
       <div className="card">
@@ -46,38 +39,33 @@ export default function Progress({ days, exercises }) {
     );
   }
 
-  const cur = items.find((i) => i.id === sel) || items[0];
-  const hist = history(days, cur.id);
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const cats = [...new Set(items.map((i) => i.group))].sort((a, b) => a.localeCompare(b));
+
+  const cur = items.find((i) => i.key === selKey) || items[0];
+  const hist = cur.sessions;
   const first = hist[0];
   const latest = hist[hist.length - 1];
-  const best = hist.reduce((b, s) => (s.top.w > b.top.w ? s : b), hist[0]);
   const change = latest.top.w - first.top.w;
   const next = nudge(latest);
   const unit = latest.unit;
 
-  const bests = items
-    .map((i) => {
-      const h = history(days, i.id);
-      const b = h.reduce((m, s) => (s.top.w > m.top.w ? s : m), h[0]);
-      return { ...i, best: b };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-
   return (
     <>
       <div className="card">
-        <select value={cur.id} onChange={(e) => setSel(e.target.value)} aria-label="Exercise">
-          {GROUPS.concat('Other').map((g) => {
-            const list = items.filter((i) => i.group === g).sort((a, b) => a.name.localeCompare(b.name));
-            return list.length ? (
-              <optgroup key={g} label={g}>{list.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
-            ) : null;
-          })}
+        <select value={cur.key} onChange={(e) => onSelect(e.target.value)} aria-label="Exercise">
+          {cats.map((g) => (
+            <optgroup key={g} label={g}>
+              {items.filter((i) => i.group === g).sort(byName).map((i) => (
+                <option key={i.key} value={i.key}>{i.name}</option>
+              ))}
+            </optgroup>
+          ))}
         </select>
       </div>
 
       <div className="stats">
-        <div className="stat"><b>{best.top.w}</b><span>Best ({unit})</span></div>
+        <div className="stat"><b>{cur.best.top.w}</b><span>Max ({unit})</span></div>
         <div className="stat"><b>{latest.top.w}</b><span>Latest top set</span></div>
         <div className="stat"><b>{change > 0 ? '+' : ''}{change}</b><span>Since first log</span></div>
       </div>
@@ -90,8 +78,8 @@ export default function Progress({ days, exercises }) {
 
       <div className="card">
         <h3>Recent sessions</h3>
-        {[...hist].reverse().slice(0, 6).map((s) => (
-          <div className="row sp item" key={s.date}>
+        {[...hist].reverse().slice(0, 6).map((s, i) => (
+          <div className="row sp item" key={s.date + i}>
             <span className="mut">{short(s.date)}</span>
             <span>{s.sets.map((x) => `${x.w || 0}×${x.r}`).join(', ')}</span>
           </div>
@@ -100,11 +88,11 @@ export default function Progress({ days, exercises }) {
 
       <div className="card">
         <h3>Personal bests</h3>
-        {bests.map((b) => (
-          <div className="row sp item" key={b.id}>
+        {[...items].sort(byName).map((b) => (
+          <button className="row sp item pbrow" key={b.key} onClick={() => { onSelect(b.key); window.scrollTo(0, 0); }}>
             <span>{b.name}</span>
             <span>{b.best.top.w} {b.best.unit} × {b.best.top.r}</span>
-          </div>
+          </button>
         ))}
       </div>
     </>

@@ -1,57 +1,103 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { collection, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { GROUPS, addStarterExercises } from './data';
+import { buildStats, categoriesOf, NO_CATEGORY } from './data';
 
-export function NewExercise({ uid, onCreated }) {
+const NEW = '__new';
+
+// Pass `group` to lock the category. Otherwise pick an existing category or type a new one.
+export function NewExercise({ uid, groups = [], group: fixed, onCreated }) {
   const [name, setName] = useState('');
-  const [group, setGroup] = useState(GROUPS[0]);
+  const [sel, setSel] = useState(null);
+  const [custom, setCustom] = useState('');
   const [unit, setUnit] = useState('lbs');
+
+  const value = sel ?? groups[0] ?? NEW;
+  const group = fixed || (value === NEW ? custom.trim() : value);
 
   const create = async () => {
     const n = name.trim();
-    if (!n) return;
+    if (!n || !group) return;
     const ref = doc(collection(db, 'users', uid, 'exercises'));
     const ex = { name: n, group, unit };
     await setDoc(ref, ex);
-    setName('');
+    setName(''); setCustom('');
     onCreated?.({ id: ref.id, ...ex });
   };
 
   return (
     <div className="form">
       <input placeholder="Exercise name" value={name} onChange={(e) => setName(e.target.value)} />
-      <div className="row">
-        <select value={group} onChange={(e) => setGroup(e.target.value)}>
-          {GROUPS.map((g) => <option key={g}>{g}</option>)}
+      {!fixed && (
+        <select value={value} onChange={(e) => setSel(e.target.value)} aria-label="Category">
+          {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+          <option value={NEW}>New category…</option>
         </select>
-        <select value={unit} onChange={(e) => setUnit(e.target.value)}>
+      )}
+      {!fixed && value === NEW && (
+        <input placeholder="Category name (e.g. Arms)" value={custom} onChange={(e) => setCustom(e.target.value)} />
+      )}
+      <div className="row">
+        <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit">
           <option>lbs</option><option>kg</option>
         </select>
+        <button className="pri" onClick={create}>Create exercise</button>
       </div>
-      <button className="pri" onClick={create}>Create exercise</button>
     </div>
   );
 }
 
-export default function Exercises({ uid, exercises }) {
-  const list = [...exercises].sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
+const bestText = (b) => (b.top.w > 0 ? `${b.top.w} ${b.unit} × ${b.top.r}` : `${b.top.r} reps`);
+
+export default function Exercises({ uid, exercises, days, onOpen }) {
+  const [adding, setAdding] = useState(null);
+  const stats = useMemo(() => buildStats(days, exercises), [days, exercises]);
+  const cats = categoriesOf(exercises);
+
+  const remove = (d) => {
+    if (window.confirm(`Delete ${d.name}? Your past logs of it stay.`)) {
+      deleteDoc(doc(db, 'users', uid, 'exercises', d.id));
+    }
+  };
+
   return (
     <>
+      {cats.map((g) => {
+        const list = exercises
+          .filter((x) => (x.group || NO_CATEGORY) === g)
+          .sort((a, b) => a.name.localeCompare(b.name));
+        return (
+          <details className="card cat" key={g} open>
+            <summary><b>{g}</b><span className="mut">{list.length}</span></summary>
+            {list.map((d) => {
+              const b = stats[d.id]?.best;
+              return (
+                <div className="exrow" key={d.id}>
+                  {b ? (
+                    <button className="exopen" onClick={() => onOpen(d.id)}>
+                      <span>{d.name}</span>
+                      <span className="best">Max {bestText(b)} ›</span>
+                    </button>
+                  ) : (
+                    <div className="exopen">
+                      <span>{d.name}</span>
+                      <span className="mut">No logs yet</span>
+                    </div>
+                  )}
+                  <button className="x" aria-label={`Delete ${d.name}`} onClick={() => remove(d)}>✕</button>
+                </div>
+              );
+            })}
+            {adding === g
+              ? <NewExercise uid={uid} group={g} onCreated={() => setAdding(null)} />
+              : <button className="ghost" onClick={() => setAdding(g)}>Add to {g}</button>}
+          </details>
+        );
+      })}
+
       <div className="card">
-        <h3>My exercises</h3>
-        {list.map((d) => (
-          <div className="row sp" key={d.id}>
-            <span>{d.name} <span className="mut">{d.group}, {d.unit}</span></span>
-            <button className="x" aria-label={`Delete ${d.name}`} onClick={() => deleteDoc(doc(db, 'users', uid, 'exercises', d.id))}>✕</button>
-          </div>
-        ))}
-        {!list.length && <p className="mut">No exercises yet.</p>}
-        {!list.length && <button className="ghost" onClick={() => addStarterExercises(uid, exercises)}>Load starter exercises</button>}
-      </div>
-      <div className="card">
-        <h3>New exercise</h3>
-        <NewExercise uid={uid} />
+        <h3>{cats.length ? 'New exercise or category' : 'Create your first exercise'}</h3>
+        <NewExercise uid={uid} groups={cats} />
       </div>
     </>
   );

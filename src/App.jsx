@@ -9,6 +9,7 @@ import Pair from './Pair.jsx';
 import Calendar from './Calendar.jsx';
 import Workout from './Workout.jsx';
 import Exercises from './Exercises.jsx';
+import Progress from './Progress.jsx';
 
 export default function App() {
   const [user, setUser] = useState(undefined);
@@ -39,6 +40,7 @@ function Home({ user }) {
 function Main({ user, profile }) {
   const [tab, setTab] = useState('cal');
   const [date, setDate] = useState(today());
+  const [progKey, setProgKey] = useState(''); // which exercise the Progress tab shows
   const [pair, setPair] = useState(null);
   const [pname, setPname] = useState('Partner');
 
@@ -55,7 +57,8 @@ function Main({ user, profile }) {
   const exercises = useCollection(`users/${user.uid}/exercises`);
 
   const logDay = (k) => { setDate(k); setTab('work'); };
-  const tabs = [['cal', 'Calendar'], ['work', 'Workout'], ['ex', 'Exercises']];
+  const openProgress = (key) => { setProgKey(key); setTab('prog'); window.scrollTo(0, 0); };
+  const tabs = [['cal', 'Calendar'], ['work', 'Workout'], ['prog', 'Progress'], ['ex', 'Exercises']];
 
   return (
     <div className="wrap">
@@ -75,7 +78,8 @@ function Main({ user, profile }) {
           date={date} setDate={setDate} logDay={logDay} />
       )}
       {tab === 'work' && <Workout uid={user.uid} days={myDays} exercises={exercises || []} date={date} setDate={setDate} />}
-      {tab === 'ex' && <Exercises uid={user.uid} exercises={exercises || []} />}
+      {tab === 'prog' && <Progress days={myDays} exercises={exercises || []} selKey={progKey} onSelect={setProgKey} />}
+      {tab === 'ex' && <Exercises uid={user.uid} exercises={exercises || []} days={myDays} onOpen={openProgress} />}
 
       <nav>
         {tabs.map(([k, label]) => (

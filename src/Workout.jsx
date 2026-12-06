@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { addStarterExercises, setsText } from './data';
+import { setsText, nudge, keyOf, buildStats, categoriesOf, NO_CATEGORY, REP_TARGET } from './data';
 import { fmtDay } from './dates';
 import { NewExercise } from './Exercises.jsx';
 
@@ -9,6 +9,7 @@ export default function Workout({ uid, days, exercises, date, setDate }) {
   const [ex, setEx] = useState(null);
   const timers = useRef({});
   const loaded = days !== null;
+  const stats = useMemo(() => buildStats(days, exercises), [days, exercises]);
 
   // Load the chosen day once; after that this screen owns the edits.
   useEffect(() => {
@@ -27,22 +28,23 @@ export default function Workout({ uid, days, exercises, date, setDate }) {
   };
   const edit = (fn) => { const next = structuredClone(ex); fn(next); persist(next); };
 
-  const lastOf = (id) => {
-    const keys = Object.keys(days || {}).filter((k) => k < date).sort().reverse();
-    for (const k of keys) {
-      const e = (days[k] || []).find((x) => x.id === id && x.sets.some((s) => +s.r > 0));
-      if (e) return { k, e };
-    }
-    return null;
+  // Previous logged session of the same exercise, before the selected date.
+  const lastOf = (entry) => {
+    const prev = stats[keyOf(entry, exercises)]?.sessions.filter((s) => s.date < date);
+    return prev && prev.length ? prev[prev.length - 1] : null;
   };
 
   const addExercise = (d) => {
-    const last = lastOf(d.id);
-    const first = last?.e.sets.find((s) => +s.r > 0);
-    edit((n) => n.push({ id: d.id, name: d.name, unit: d.unit, sets: [{ w: first?.w ?? '', r: first?.r ?? '' }] }));
+    const first = lastOf(d)?.sets[0];
+    edit((n) => n.push({
+      id: d.id, name: d.name, unit: d.unit,
+      sets: [{ w: first?.w ?? '', r: first?.r ?? '' }],
+    }));
   };
 
   if (ex === null) return <p className="msg">Loading…</p>;
+
+  const cats = categoriesOf(exercises);
 
   return (
     <>
@@ -52,14 +54,17 @@ export default function Workout({ uid, days, exercises, date, setDate }) {
       </div>
 
       {ex.map((e, i) => {
-        const last = lastOf(e.id);
+        const last = lastOf(e);
         return (
           <div className="card" key={i}>
             <div className="row sp">
               <b>{e.name}</b>
               <button className="x" aria-label="Remove exercise" onClick={() => edit((n) => n.splice(i, 1))}>✕</button>
             </div>
-            {last && <p className="mut">Last time: {setsText(last.e)} ({fmtDay(last.k)})</p>}
+            {last && <p className="mut">Last time: {setsText(last)} ({fmtDay(last.date)})</p>}
+            {last && nudge(last) && (
+              <p className="nudge">Every set hit {REP_TARGET}+ reps last time. Try {nudge(last)} {e.unit} today.</p>
+            )}
             {e.sets.map((s, j) => (
               <div className="set" key={j}>
                 <span className="n">{j + 1}</span>
@@ -80,19 +85,24 @@ export default function Workout({ uid, days, exercises, date, setDate }) {
 
       <div className="card">
         <h3>Add an exercise</h3>
-        {exercises.length ? (
+        {exercises.length > 0 && (
           <select value="" onChange={(e) => {
             const d = exercises.find((x) => x.id === e.target.value);
             if (d) addExercise(d);
           }}>
             <option value="">Choose from my exercises…</option>
-            {exercises.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.group})</option>)}
+            {cats.map((g) => (
+              <optgroup key={g} label={g}>
+                {exercises
+                  .filter((d) => (d.group || NO_CATEGORY) === g)
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </optgroup>
+            ))}
           </select>
-        ) : (
-          <button className="ghost" onClick={() => addStarterExercises(uid, exercises)}>Load starter exercises</button>
         )}
-        <p className="mut spaced">Or create a new one:</p>
-        <NewExercise uid={uid} onCreated={addExercise} />
+        <p className="mut spaced">{exercises.length ? 'Or create a new one:' : 'Create your first exercise:'}</p>
+        <NewExercise uid={uid} groups={cats} onCreated={addExercise} />
       </div>
     </>
   );
