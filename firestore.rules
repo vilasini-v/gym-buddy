@@ -1,0 +1,35 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    // True when the signed-in user and `uid` are the two members of the same pair.
+    function isPartner(uid) {
+      let me = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      let pair = get(/databases/$(database)/documents/pairs/$(me.pairId)).data;
+      return request.auth.uid in pair.members && uid in pair.members;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isPartner(uid));
+      allow write: if signedIn() && request.auth.uid == uid;
+
+      // days and exercises: owner writes, partner reads
+      match /{document=**} {
+        allow read: if signedIn() && (request.auth.uid == uid || isPartner(uid));
+        allow write: if signedIn() && request.auth.uid == uid;
+      }
+    }
+
+    match /pairs/{pairId} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.members == [request.auth.uid];
+      // join: add yourself as the second member, nothing else
+      allow update: if signedIn()
+        && resource.data.members.size() == 1
+        && !(request.auth.uid in resource.data.members)
+        && request.resource.data.members == resource.data.members.concat([request.auth.uid]);
+    }
+  }
+}
