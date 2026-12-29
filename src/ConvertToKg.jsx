@@ -5,9 +5,9 @@ import { db } from './firebase';
 const NAMES = ['lat pulldown', 'seated cable row'];
 const LB_TO_KG = 0.45359237;
 const toHalfKg = (lb) => Math.round(+lb * LB_TO_KG * 2) / 2;
-const isTarget = (name) => NAMES.includes(String(name || '').trim().toLowerCase());
+const norm = (s) => String(s || '').trim().toLowerCase();
+const isTarget = (name) => NAMES.includes(norm(name));
 
-// One-time converter. Safe to run twice: items already in kg are skipped.
 export default function ConvertToKg({ uid }) {
   const [msg, setMsg] = useState('');
 
@@ -15,24 +15,24 @@ export default function ConvertToKg({ uid }) {
     setMsg('Converting…');
     try {
       const batch = writeBatch(db);
-      let exCount = 0, dayCount = 0;
+      let libCount = 0, logEntries = 0, dayCount = 0;
 
-      // 1) Library: switch the unit to kg
       const exSnap = await getDocs(collection(db, 'users', uid, 'exercises'));
       exSnap.forEach((d) => {
         const x = d.data();
-        if (isTarget(x.name) && x.unit !== 'kg') {
+        if (isTarget(x.name)) {
           batch.update(d.ref, { unit: 'kg' });
-          exCount++;
+          libCount++;
         }
       });
 
-      // 2) Logs: convert every set's weight and the unit
       const daySnap = await getDocs(collection(db, 'users', uid, 'days'));
       daySnap.forEach((d) => {
         let changed = false;
         const ex = (d.data().ex || []).map((e) => {
-          if (!isTarget(e.name) || e.unit === 'kg') return e;
+          if (!isTarget(e.name)) return e;
+          logEntries++;
+          if (e.unit === 'kg') return e;
           changed = true;
           return {
             ...e,
@@ -44,16 +44,16 @@ export default function ConvertToKg({ uid }) {
           };
         });
         if (changed) {
-          batch.set(d.ref, { ex });
+          batch.set(d.ref, { ex }, { merge: false });
           dayCount++;
         }
       });
 
       await batch.commit();
-      setMsg(`Done: ${exCount} exercise(s) and ${dayCount} workout day(s) converted.`);
+      setMsg(`Found ${libCount} library exercise(s) and ${logEntries} logged entr${logEntries === 1 ? 'y' : 'ies'}. Converted ${dayCount} day(s).`);
     } catch (e) {
       console.error(e);
-      setMsg('Something went wrong. Check the console (F12).');
+      setMsg('Failed: ' + (e.message || 'unknown error') + ' (open F12 Console for details)');
     }
   };
 
