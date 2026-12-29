@@ -63,6 +63,7 @@ export default function Exercises({ uid, exercises, days, onOpen }) {
 
   return (
     <>
+      <ConvertToKg uid={uid} />
       {cats.map((g) => {
         const list = exercises
           .filter((x) => (x.group || NO_CATEGORY) === g)
