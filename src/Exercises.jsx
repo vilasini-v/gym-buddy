@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { collection, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { buildStats, categoriesOf, NO_CATEGORY } from './data';
+import ConvertToKg from './ConvertToKg.jsx';
 
 const NEW = '__new';
 
