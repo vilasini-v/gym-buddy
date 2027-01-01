@@ -10,6 +10,7 @@ import Calendar from './Calendar.jsx';
 import Workout from './Workout.jsx';
 import Exercises from './Exercises.jsx';
 import Progress from './Progress.jsx';
+import Routines from './Routines.jsx';
 
 export default function App() {
   const [user, setUser] = useState(undefined);
@@ -40,7 +41,8 @@ function Home({ user }) {
 function Main({ user, profile }) {
   const [tab, setTab] = useState('cal');
   const [date, setDate] = useState(today());
-  const [progKey, setProgKey] = useState(''); // which exercise the Progress tab shows
+  const [progKey, setProgKey] = useState('');
+  const [pending, setPending] = useState(null); // routine exercises waiting to be added to the workout
   const [pair, setPair] = useState(null);
   const [pname, setPname] = useState('Partner');
 
@@ -55,10 +57,17 @@ function Main({ user, profile }) {
   const myDays = toMap(useCollection(`users/${user.uid}/days`));
   const pDays = toMap(useCollection(partnerUid && `users/${partnerUid}/days`));
   const exercises = useCollection(`users/${user.uid}/exercises`);
+  const routines = useCollection(`users/${user.uid}/routines`);
 
   const logDay = (k) => { setDate(k); setTab('work'); };
   const openProgress = (key) => { setProgKey(key); setTab('prog'); window.scrollTo(0, 0); };
-  const tabs = [['cal', 'Calendar'], ['work', 'Workout'], ['prog', 'Progress'], ['ex', 'Exercises']];
+  const startRoutine = (r) => {
+    setPending(r.exercises || []);
+    setDate(today());
+    setTab('work');
+    window.scrollTo(0, 0);
+  };
+  const tabs = [['cal', 'Calendar'], ['rt', 'Routines'], ['work', 'Workout'], ['prog', 'Progress'], ['ex', 'Exercises']];
 
   return (
     <div className="wrap">
@@ -77,7 +86,13 @@ function Main({ user, profile }) {
         <Calendar myDays={myDays} pDays={pDays} pname={pname} hasPartner={!!partnerUid}
           date={date} setDate={setDate} logDay={logDay} />
       )}
-      {tab === 'work' && <Workout uid={user.uid} days={myDays} exercises={exercises || []} date={date} setDate={setDate} />}
+      {tab === 'rt' && (
+        <Routines uid={user.uid} routines={routines || []} exercises={exercises || []} onStart={startRoutine} />
+      )}
+      {tab === 'work' && (
+        <Workout uid={user.uid} days={myDays} exercises={exercises || []} date={date} setDate={setDate}
+          pending={pending} onPendingDone={() => setPending(null)} />
+      )}
       {tab === 'prog' && <Progress days={myDays} exercises={exercises || []} selKey={progKey} onSelect={setProgKey} />}
       {tab === 'ex' && <Exercises uid={user.uid} exercises={exercises || []} days={myDays} onOpen={openProgress} />}
 
