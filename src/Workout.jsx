@@ -5,17 +5,11 @@ import { setsText, nudge, keyOf, buildStats, categoriesOf, NO_CATEGORY, REP_TARG
 import { fmtDay } from './dates';
 import { NewExercise } from './Exercises.jsx';
 
-export default function Workout({ uid, days, exercises, date, setDate }) {
+export default function Workout({ uid, days, exercises, date, setDate, pending, onPendingDone }) {
   const [ex, setEx] = useState(null);
   const timers = useRef({});
   const loaded = days !== null;
   const stats = useMemo(() => buildStats(days, exercises), [days, exercises]);
-
-  // Load the chosen day once; after that this screen owns the edits.
-  useEffect(() => {
-    if (loaded) setEx(structuredClone(days[date] || []));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, loaded]);
 
   const persist = (next) => {
     setEx(next);
@@ -26,7 +20,6 @@ export default function Workout({ uid, days, exercises, date, setDate }) {
       (next.length ? setDoc(ref, { ex: next }) : deleteDoc(ref)).catch(console.error);
     }, 500);
   };
-  const edit = (fn) => { const next = structuredClone(ex); fn(next); persist(next); };
 
   // Previous logged session of the same exercise, before the selected date.
   const lastOf = (entry) => {
@@ -34,10 +27,36 @@ export default function Workout({ uid, days, exercises, date, setDate }) {
     return prev && prev.length ? prev[prev.length - 1] : null;
   };
 
+  // Load the chosen day once. If a routine was started, add its exercises that aren't already there.
+  useEffect(() => {
+    if (!loaded) return;
+    const base = structuredClone(days[date] || []);
+    let added = false;
+    if (pending) {
+      pending.forEach((r) => {
+        if (base.some((e) => e.id === r.id)) return;
+        const prev = lastOf(r);
+        const w = prev?.sets[0]?.w ?? '';
+        const n = Math.max(1, +r.sets || 3);
+        base.push({
+          id: r.id, name: r.name, unit: r.unit, group: r.group, target: r.target || '',
+          sets: Array.from({ length: n }, () => ({ w, r: '' })),
+        });
+        added = true;
+      });
+    }
+    setEx(base);
+    if (added) persist(base);
+    if (pending) onPendingDone?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date, loaded]);
+
+  const edit = (fn) => { const next = structuredClone(ex); fn(next); persist(next); };
+
   const addExercise = (d) => {
     const first = lastOf(d)?.sets[0];
     edit((n) => n.push({
-      id: d.id, name: d.name, unit: d.unit,
+      id: d.id, name: d.name, unit: d.unit, group: d.group,
       sets: [{ w: first?.w ?? '', r: first?.r ?? '' }],
     }));
   };
@@ -61,6 +80,7 @@ export default function Workout({ uid, days, exercises, date, setDate }) {
               <b>{e.name}</b>
               <button className="x" aria-label="Remove exercise" onClick={() => edit((n) => n.splice(i, 1))}>✕</button>
             </div>
+            {e.target && <p className="mut">Target: {e.sets.length} × {e.target} reps</p>}
             {last && <p className="mut">Last time: {setsText(last)} ({fmtDay(last.date)})</p>}
             {last && nudge(last) && (
               <p className="nudge">Every set hit {REP_TARGET}+ reps last time. Try {nudge(last)} {e.unit} today.</p>
