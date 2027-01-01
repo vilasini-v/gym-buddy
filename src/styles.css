@@ -77,3 +77,10 @@ nav button { font-size: 14px; }
 .exopen .mut { margin: 0; }
 .best { font-size: 14px; font-weight: 700; white-space: nowrap; }
 .pbrow { width: 100%; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; }
+
+/* routines */
+.full { width: 100%; margin-bottom: 12px; }
+.ritems { display: grid; gap: 10px; margin: 12px 0; }
+.ritem { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 8px; }
+.ritem input { flex: 1; }
+.spaced { margin-top: 12px; }
